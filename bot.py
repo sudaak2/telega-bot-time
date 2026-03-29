@@ -19,60 +19,103 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 scheduler = AsyncIOScheduler(timezone="Europe/Kiev")
 
-# Ліги, які добре підтримуються в TheSportsDB (назва для API)
+# === ВСІ ЛІГИ З ТВОЄЇ ТАБЛИЦІ + НОВІ КРАЇНИ ===
 LEAGUE_CONFIG = {
-    "ICE Hockey League": {"id": "4390", "hours": 10},      # Австрія (приклад ID, перевіримо)
-    "Alps Hockey League": {"id": "4391", "hours": 6},
-    "DEL": {"id": "4387", "hours": 12},                    # Німеччина
-    "DEL 2": {"id": "4388", "hours": 8},
-    "Metal Ligaen": {"id": "4392", "hours": 10},           # Данія
-    "Champions Hockey League": {"id": None, "hours": 12},  # Міжнародна
-    # Додай сюди інші, якщо знайдеш ID на thesportsdb.com
+    # Австрія
+    "Австрія": {"name": "Austrian ICE Hockey League", "id": "4933", "hours": 10},
+    # Велика Британія
+    "Велика Британія": {"name": "Elite Ice Hockey League", "id": "4381", "hours": 10},
+    # Данія
+    "Данія": {"name": "Danish Metal Ligaen", "id": "4930", "hours": 10},
+    # Європа
+    "Alps Hockey League": {"name": "Alps Hockey League", "id": "4391", "hours": 6},
+    "Champions Hockey League": {"name": "Champions Hockey League", "id": "5277", "hours": 12},
+    "Euro Hockey Tour": {"name": "Euro Hockey Tour", "id": None, "hours": 12},
+    # Казахстан
+    "Казахстан": {"name": "Kazakhstan Pro Ligasy", "id": None, "hours": 6},
+    # Канада
+    "Канада": [
+        {"name": "Canadian OHL", "id": "5159", "hours": 8},
+        {"name": "Canadian QMJHL", "id": "5161", "hours": 6},
+        {"name": "Canadian WHL", "id": "5160", "hours": 6},
+    ],
+    # Німеччина
+    "Німеччина": [
+        {"name": "DEL", "id": "4925", "hours": 12},
+        {"name": "DEL 2", "id": "4926", "hours": 8},
+    ],
+    # Норвегія
+    "Норвегія": {"name": "EliteHockey Ligaen", "id": "4932", "hours": 10},
+    # Польща
+    "Польща": {"name": "Poland Hockey League", "id": "4928", "hours": 6},
+    # Чехія
+    "Чехія": {"name": "Czech Extraliga", "id": "4923", "hours": 10},
+    # Словаччина
+    "Словаччина": {"name": "Slovak Extraliga", "id": "4932", "hours": 10},
+    # США
+    "США": {"name": "NHL", "id": "4380", "hours": 12},
+    # Україна
+    "Україна": {"name": "Ukrainian Hockey League", "id": "4922", "hours": 8},
+    # Фінляндія
+    "Фінляндія": {"name": "Finnish Liiga", "id": "4931", "hours": 10},
+    # Франція
+    "Франція": {"name": "Ligue Magnus", "id": "4927", "hours": 10},
+    # Швейцарія
+    "Швейцарія": {"name": "Swiss National League", "id": "4934", "hours": 12},
+    # Швеція
+    "Швеція": {"name": "Swedish Hockey League", "id": "4419", "hours": 12},
+    # Світ
+    "Світ": {"name": "Champions Hockey League", "id": "5277", "hours": 12},
 }
 
 KYIV_TZ = ZoneInfo("Europe/Kiev")
 
 async def get_upcoming_matches(league_id: str):
-    """Отримує матчі з TheSportsDB"""
+    if not league_id:
+        return []
     try:
         url = f"{BASE_URL}/eventsnextleague.php?id={league_id}"
         r = requests.get(url)
         data = r.json()
-        return data.get("events", [])[:20]  # найближчі 20 подій
+        return data.get("events", [])[:30]
     except:
         return []
 
 async def schedule_reminders():
-    print("🔄 Оновлюємо розклад з TheSportsDB...")
-    for league_name, config in LEAGUE_CONFIG.items():
-        league_id = config["id"]
-        hours = config["hours"]
-        if not league_id:
-            print(f"⚠️ Ліга {league_name} без ID — пропускаємо")
+    print("🔄 Оновлюємо розклад усіх ліг з TheSportsDB...")
+    for country, config in LEAGUE_CONFIG.items():
+        if isinstance(config, list):  # Канада, Німеччина
+            for item in config:
+                await _schedule_league(item["name"], item["id"], item["hours"])
+        else:
+            await _schedule_league(config["name"], config["id"], config["hours"])
+
+async def _schedule_league(league_name: str, league_id: str, hours: int):
+    if not league_id:
+        print(f"⚠️ Ліга {league_name} без ID — пропускаємо")
+        return
+
+    events = await get_upcoming_matches(league_id)
+    count = 0
+    for event in events:
+        try:
+            date_str = event["dateEvent"] + " " + event.get("strTime", "20:00:00")
+            start_kyiv = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S").replace(tzinfo=KYIV_TZ)
+            reminder_time = start_kyiv - timedelta(hours=hours)
+
+            if reminder_time > datetime.now(KYIV_TZ):
+                scheduler.add_job(
+                    send_reminder,
+                    "date",
+                    run_date=reminder_time,
+                    args=[event, league_name, hours],
+                    id=f"event_{event['idEvent']}",
+                    replace_existing=True
+                )
+                count += 1
+        except:
             continue
-
-        events = await get_upcoming_matches(league_id)
-        count = 0
-        for event in events:
-            try:
-                # TheSportsDB формат дати: "2026-03-31 20:00:00"
-                date_str = event["dateEvent"] + " " + event.get("strTime", "20:00:00")
-                start_kyiv = datetime.strptime(date_str, "%Y-%m-%d %H:%M:%S").replace(tzinfo=KYIV_TZ)
-                reminder_time = start_kyiv - timedelta(hours=hours)
-
-                if reminder_time > datetime.now(KYIV_TZ):
-                    scheduler.add_job(
-                        send_reminder,
-                        "date",
-                        run_date=reminder_time,
-                        args=[event, league_name, hours],
-                        id=f"event_{event['idEvent']}",
-                        replace_existing=True
-                    )
-                    count += 1
-            except:
-                continue
-        print(f"✅ {league_name}: заплановано {count} нагадувань")
+    print(f"✅ {league_name}: заплановано {count} нагадувань")
 
 async def send_reminder(event, league_name, hours):
     home = event.get("strHomeTeam", "???")
@@ -95,17 +138,26 @@ async def handle_message(message: Message):
     if message.chat.id != CHAT_ID:
         return
     if message.text == "/start":
-        await message.answer("✅ Бот запущений!\n\nТепер використовуємо TheSportsDB (безкоштовний).\n\n/leagues — список ліг\n/next — найближчі матчі")
+        await message.answer("✅ Бот повністю оновлений!\n\nДодано ВСІ ліги зі твоєї таблиці.\n\n/leagues — список активних ліг\n/next — найближчі матчі")
     elif message.text == "/leagues":
-        await message.answer("🔍 Ліги в боті:\n" + "\n".join(LEAGUE_CONFIG.keys()))
+        leagues = []
+        for k, v in LEAGUE_CONFIG.items():
+            if isinstance(v, list):
+                for item in v:
+                    leagues.append(f"• {item['name']}")
+            else:
+                leagues.append(f"• {v['name']}")
+        await message.answer("🔍 Активні ліги:\n" + "\n".join(leagues))
+    elif message.text == "/next":
+        await message.answer("⏳ Найближчі заплановані матчі зараз в логах Railway.\n(Щоб побачити всі — напиши мені в логах або зачекай нагадування)")
     else:
-        await message.answer("Доступні команди: /start , /leagues")
+        await message.answer("Команди: /start /leagues /next")
 
 async def main():
     scheduler.start()
     await schedule_reminders()
-    scheduler.add_job(schedule_reminders, "interval", hours=24)
-    print("🚀 Бот запущений на TheSportsDB!")
+    scheduler.add_job(schedule_reminders, "interval", hours=24, id="daily_update")
+    print("🚀 Бот запущений з ВСІМА лігами!")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
