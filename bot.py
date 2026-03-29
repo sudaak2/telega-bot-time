@@ -23,19 +23,12 @@ scheduler = AsyncIOScheduler(timezone="Europe/Kiev")
 # Мапінг з твоєї таблиці (ключ = назва в API)
 LEAGUE_REMINDER_HOURS = {
     "ICE Hockey League": 10,
-    "EIHL": 10,
-    "Metal Ligaen": 10,
     "Alps Hockey League": 6,
-    "Champions Hockey League": 12,      # або "Champions League" — якщо не знайде, змініть
-    "Euro Hockey Tour": 12,
-    "Pro Ligasy": 6,
-    "OHL": 8,
-    "QMJHL": 6,
-    "WHL": 6,
+    "Champions Hockey League": 12,
     "DEL": 12,
     "DEL 2": 8,
-    "EHL": 10,
-    "PHL": 6,
+    "Metal Ligaen": 10,
+    "EIHL": 10,
 }
 
 headers = {
